@@ -1,0 +1,608 @@
+{
+  "name": "HR_Attendance_Payroll_Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// This node takes the calculated data and performs the final grouping and sorting.\n\nconst calculatedData = $input.all().map(item => item.json);\n\n// 1. Group by a composite key of Company Name and Employment Status\nconst groupedData = {};\nfor (const record of calculatedData) {\n  const company = record.companyName || 'Unassigned';\n  const status = record.employmentStatus || 'Unassigned';\n  const groupKey = `${company} | ${status}`; \n\n  if (!groupedData[groupKey]) {\n    groupedData[groupKey] = [];\n  }\n  groupedData[groupKey].push(record);\n}\n\nconst finalStructure = {};\n// 2. Process each new group\nfor (const groupKey in groupedData) {\n  const employeesInGroup = groupedData[groupKey];\n\n  // 3. Sort the list of employees by client name, then by full name\n  employeesInGroup.sort((a, b) => {\n    const clientA = a.clientName || '';\n    const clientB = b.clientName || '';\n    const fullNameA = a.fullName || '';\n    const fullNameB = b.fullName || '';\n\n    // First, compare by clientName\n    const clientCompare = clientA.localeCompare(clientB);\n    if (clientCompare !== 0) {\n      return clientCompare;\n    }\n\n    // If clientName is the same, compare by fullName\n    return fullNameA.localeCompare(fullNameB);\n  });\n\n  // Assign the single, sorted list to the new group key\n  finalStructure[groupKey] = employeesInGroup;\n}\n\n// Return the final, multi-level nested structure\nreturn [{ json: finalStructure }];\n"
+      },
+      "id": "71ca973d-a6c9-4f14-beb3-72012c4c1b9f",
+      "name": "3. Group & Sort Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1456,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// This single node groups, calculates, and aggregates the data.\n// It includes all final logic for holidays, rest days, and night differentials.\n\n// --- Helper function to get total working hours for a date range ---\nfunction getWorkingHours(startDateStr, endDateStr) {\n  if (!startDateStr || !endDateStr) return 0;\n  let workingHours = 0;\n  const startDate = new Date(startDateStr);\n  const endDate = new Date(endDateStr);\n\n  // Loop through each day in the date range\n  for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {\n    const dayOfWeek = d.getDay();\n    // 0 = Sunday, 1 = Monday, ..., 6 = Saturday\n    if (dayOfWeek >= 1 && dayOfWeek <= 5) { // It's a weekday\n      workingHours += 8;\n    }\n  }\n  return workingHours;\n}\n\n// --- Helper function to calculate Night Differential ---\nfunction calculateNightDifferential(timeInStr, timeOutStr) {\n  if (!timeInStr || !timeOutStr || !timeInStr.includes(':') || !timeOutStr.includes(':')) {\n    return 0;\n  }\n  const parseTime = (timeStr) => {\n    const [time, modifier] = timeStr.split(' ');\n    let [hours, minutes] = time.split(':').map(Number);\n    if (modifier === 'PM' && hours < 12) hours += 12;\n    if (modifier === 'AM' && hours === 12) hours = 0;\n    return hours * 60 + minutes;\n  };\n  let startMinutes = parseTime(timeInStr);\n  let endMinutes = parseTime(timeOutStr);\n  if (endMinutes < startMinutes) endMinutes += 24 * 60;\n  const ndStart1 = 22 * 60, ndEnd1 = 24 * 60, ndStart2 = 24 * 60, ndEnd2 = 30 * 60;\n  let ndHours = 0;\n  ndHours += Math.max(0, Math.min(endMinutes, ndEnd1) - Math.max(startMinutes, ndStart1)) / 60;\n  ndHours += Math.max(0, Math.min(endMinutes, ndEnd2) - Math.max(startMinutes, ndStart2)) / 60;\n  return ndHours;\n}\n\n// --- Helper function to process a single day's record ---\nfunction processDailyRecord(dailyRecord, summary) {\n  const remarks = dailyRecord.Remarks || '';\n  const hoursWork = parseFloat(dailyRecord.HoursWork) || 0;\n  let nightDiffHours = calculateNightDifferential(dailyRecord.TimeIn, dailyRecord.TimeOut);\n  if (hoursWork >= 9) nightDiffHours = Math.max(0, nightDiffHours - 1);\n\n  const isLeave = remarks.includes('/1-1') || remarks.includes('/1-2') || remarks.includes('/1-3');\n  const isHoliday = remarks.includes('/2');\n  const isRestDay = remarks.includes('/8') || ['Saturday', 'Sunday'].includes(dailyRecord.Day);\n\n  if (isLeave) summary.leave_with_pay += 8;\n  if (isHoliday) {\n    summary.regular_holiday_pay += 8;\n    if (hoursWork > 0 && !isLeave) {\n      summary.legal_holiday_worked_pay += Math.min(8, hoursWork);\n      summary.legal_holiday_overtime += Math.max(0, hoursWork - 9);\n      summary.legal_holiday_night_diff += nightDiffHours;\n    }\n  }\n  if (isRestDay) summary.rest_day_hours += hoursWork;\n  if (!isLeave && !isHoliday && !isRestDay) {\n    summary.regular_hours += Math.min(8, Math.max(0, hoursWork - 1));\n    summary.overtime_regular += Math.max(0, hoursWork - 9);\n    summary.regular_night_diff += nightDiffHours;\n    if (hoursWork > 0 && hoursWork < 9) summary.undertime_hours += (9 - hoursWork);\n  }\n}\n\n// ** UPDATED LOGIC **: This now correctly accesses the nested 'data' array from the input.\nconst allRecords = $input.first().json.data;\nconst groupedByEmployee = {};\n\nfor (const record of allRecords) {\n  const empId = record.EmpId;\n  if (!empId) continue; \n  if (!groupedByEmployee[empId]) {\n    groupedByEmployee[empId] = {\n      EmpId: record.EmpId,\n      firstName: record.firstName, lastName: record.lastName,\n      companyName: record.companyName, clientName: record.projectNameReadable,\n      employmentStatus: record.employmentStatus, StartDate: record.StartDate, EndDate: record.EndDate,\n      daily_records: []\n    };\n  }\n  // Only push records that have a WorkDate, otherwise it's just master data\n  if (record.WorkDate) {\n    groupedByEmployee[empId].daily_records.push(record);\n  }\n}\n\nconst finalResults = [];\n\nfor (const empId in groupedByEmployee) {\n  const employeeGroup = groupedByEmployee[empId];\n  const summary = {\n    regular_hours: 0, overtime_regular: 0, leave_with_pay: 0,\n    regular_holiday_pay: 0, legal_holiday_worked_pay: 0, legal_holiday_overtime: 0,\n    rest_day_hours: 0, regular_night_diff: 0, legal_holiday_night_diff: 0,\n    undertime_hours: 0\n  };\n\n  // ** RE-ADDED LOGIC: Handle employees with no records **\n  if (employeeGroup.daily_records.length === 0) {\n    \n    // If no daily records exist, calculate total required hours and put in undertime\n    summary.undertime_hours = getWorkingHours($('Form Trigger').first().json['Start Date'], $('Form Trigger').first().json['End Date']);\n  } else {\n    // If records exist, process them normally\n    for (const dailyRecord of employeeGroup.daily_records) {\n      processDailyRecord(dailyRecord, summary);\n    }\n  }\n\n\n  for (const key in summary) {\n    if (typeof summary[key] === 'number') {\n      summary[key] = summary[key] > 0 ? parseFloat(summary[key].toFixed(2)) : '';\n    }\n  }\n\n  finalResults.push({\n    json: {\n      EmpId: employeeGroup.EmpId,\n      fullName: `${employeeGroup.firstName} ${employeeGroup.lastName}`,\n      companyName: employeeGroup.companyName,\n      clientName: employeeGroup.clientName,\n      employmentStatus: employeeGroup.employmentStatus,\n      StartDate: employeeGroup.StartDate,\n      EndDate: employeeGroup.EndDate,\n      ...summary\n    }\n  });\n}\n\nreturn finalResults;\n"
+      },
+      "id": "4464b2e3-58de-4845-ac8c-5f230b5675b8",
+      "name": "2. Calculate & Aggregate Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const sortedDataByCompany = $('3. Group & Sort Results').item.json;\nconst finalOutput = []; // This will be an array of instruction objects for each sheet\n\n// --- Define the static parts of the sheet ---\nconst headerTitle = [\"Attendance Summary\"];\nconst headerColumnsTop = [\"\", \"\", \"\", \"\", \"\", \"DED\", \"\", \"REG\", \"OTREG\", \"NDREG\", \"NDOT\", \"RD\", \"RDOT\", \"RDHSHND\", \"RDOTND\", \"RDSP\", \"RDSPOT\", \"RDOTND\", \"LHOT\", \"LHOT\", \"LHOTND\", \"SH\", \"SHOT\", \"RDHSHND\", \"SHOTND\", \"LH\", \"LHOT\", \"LHND\", \"LHOTND\", \"\"];\nconst headerColumnsBottom = [\"NO\", \"VOLENDAY ID\", \"EMPLOYEE NAME\", \"Client\", \"REGULAR HOURS\", \"LATE/ UNDERTIME/LEAVE WITHOUT PAY\", \"LEAVE WITH PAY\", \"TOTAL\", \"OVERTIME (Regular)\", \"REGULAR NIGHT DIFF\", \"REGULAR OT NIGHT DIFF\", \"REST DAY Non-Holiday\", \"REST DAY Overtime\", \"REST DAY NIGHT DIFF\", \"REST DAY OT NIGHT DIFF\", \"REST DAY SPECIAL HOLIDAY\", \"REST DAY SPECIAL HOLIDAY OVERTIME\", \"REST DAY SPECIAL HOLIDAY NIGHT DIFF\", \"REST DAY LEGAL HOLIDAY\", \"REST DAY LEGAL HOLIDAY OVERTIME\", \"REST DAY LEGAL HOLIDAY NIGHT DIFF\", \"SPECIAL HOLIDAY\", \"SPECIAL HOLIDAY OVERTIME\", \"SPECIAL HOLIDAY NIGHT DIFF\", \"SPECIAL HOLIDAY OT NIGHT DIFF\", \"LEGAL HOLIDAY\", \"LEGAL HOLIDAY OVERTIME\", \"LEGAL HOLIDAY NIGHT DIFF\", \"LEGAL HOLIDAY OT Night Diff\", \"Regular Hours on a Holiday\"];\n\n// --- Map your calculated data keys to the exact column names in the spreadsheet ---\nconst keyToColumnMap = {\n  'regular_hours': 'REGULAR HOURS',\n  'overtime_regular': 'OVERTIME (Regular)',\n  'leave_with_pay': 'LEAVE WITH PAY',\n  'undertime_hours': 'LATE/ UNDERTIME/LEAVE WITHOUT PAY',\n  'regular_holiday_pay': 'Regular Hours on a Holiday',\n  'legal_holiday_worked_pay': 'LEGAL HOLIDAY',\n  'legal_holiday_overtime': 'LEGAL HOLIDAY OVERTIME',\n  'rest_day_hours': 'REST DAY Non-Holiday',\n  'regular_night_diff': 'REGULAR NIGHT DIFF',\n  'legal_holiday_night_diff': 'LEGAL HOLIDAY NIGHT DIFF'\n  // Note: 'total' is no longer mapped as it will be a formula\n};\n\n\n// --- Build the instruction set for each group ---\nfor (const groupKey in sortedDataByCompany) {\n  const employees = sortedDataByCompany[groupKey];\n  if (employees.length === 0) continue;\n\n  const bodyData = [];\n  const [companyName, employmentStatus] = groupKey.split(' | ');\n  const firstEmployee = employees[0];\n  const sheetName = groupKey.replace(' | ', ' ');\n\n\n  let dtrPeriod = $('Variable Creation').first().json.formattedDate\n \n  \n  const headerUpdates = [\n    { range: `'${sheetName}'!A2`, values: [[`Company: ${companyName}`]] },\n    { range: `'${sheetName}'!A3`, values: [[`Employment Status: ${employmentStatus}`]] },\n    { range: `'${sheetName}'!A4`, values: [[`DTR Period: ${dtrPeriod}`]] }\n  ];\n  \n  // Data starts at row 8 in the template\n  const dataStartRow = 8;\n\n  // 2. Prepare Employee Data Rows\n  employees.forEach((employee, index) => {\n    const row = Array(headerColumnsBottom.length).fill('');\n    const currentRowInSheet = dataStartRow + index;\n\n    row[0] = index + 1;\n    row[1] = employee.EmpId;\n    row[2] = employee.fullName;\n    row[3] = employee.clientName;\n    \n    for (const key in keyToColumnMap) {\n      const columnName = keyToColumnMap[key];\n      const columnIndex = headerColumnsBottom.indexOf(columnName);\n      if (columnIndex !== -1 && employee[key] !== undefined) {\n        row[columnIndex] = employee[key];\n      }\n    }\n\n    // ** UPDATED FORMULA LOGIC **\n    const totalColumnIndex = headerColumnsBottom.indexOf('TOTAL');\n    const regHoursCol = 'E';\n    const undertimeCol = 'F'; // LATE/ UNDERTIME/LEAVE WITHOUT PAY\n    const leavePayCol = 'G';\n    const regHolidayCol = 'AD'; // Column AD is 'LEGAL HOLIDAY'\n    row[totalColumnIndex] = `=SUM(${regHoursCol}${currentRowInSheet},${undertimeCol}${currentRowInSheet},${leavePayCol}${currentRowInSheet},${regHolidayCol}${currentRowInSheet})`;\n    \n    bodyData.push(row);\n  });\n\n  // 4. Add the complete instruction object to our final output array\n  finalOutput.push({\n    json: {\n      sheetName: sheetName,\n      headerUpdates: headerUpdates,\n      bodyData: bodyData\n    }\n  });\n}\n\n// Return the array of instruction objects, ready for looping\nreturn finalOutput;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        0
+      ],
+      "id": "365acc56-a3a0-45cd-8a54-ce970613d760",
+      "name": "Final Formatter for Google Sheets"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Create spreadsheet').item.json.spreadsheetId }}/values/{{ $('Final Formatter for Google Sheets').item.json.sheetName }}!A8:append?valueInputOption=USER_ENTERED",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={{ '{ \"values\": ' + JSON.stringify($('Final Formatter for Google Sheets').item.json.bodyData) + ' }' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -16
+      ],
+      "id": "88eed079-347f-46e8-8a51-e6dce0ffd067",
+      "name": "Adding Rows",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/YOUR_TEMPLATE_SHEET_ID_HERE/sheets/YOUR_SHEET_GID_HERE:copyTo",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "destinationSpreadsheetId",
+              "value": "={{ $('Create spreadsheet').item.json.spreadsheetId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -176,
+        -96
+      ],
+      "id": "86919400-8b62-4d18-a3ed-0c4aaa12e979",
+      "name": "Duplicate Sheet",
+      "executeOnce": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Create spreadsheet').item.json.spreadsheetId }}:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"requests\": [\n    {\n      \"updateSheetProperties\": {\n        \"properties\": {\n          \"sheetId\": {{ $json.sheetId }},\n          \"title\": \"{{ $('Final Formatter for Google Sheets').item.json.sheetName }}\"\n        },\n        \"fields\": \"title\"\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        48,
+        -96
+      ],
+      "id": "29e70c72-773a-46f7-833f-743fc50f8494",
+      "name": "Rename Sheet",
+      "executeOnce": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "title": "=Attendee Summary - {{ $json.formattedDate }}",
+        "sheetsUi": {
+          "sheetValues": [
+            {
+              "title": "Test"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        -1008,
+        0
+      ],
+      "id": "ff5ad2ad-1edc-4534-8a7e-f7a2bd814757",
+      "name": "Create spreadsheet",
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Create spreadsheet').item.json.spreadsheetId }}/values:batchUpdate\n",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$('Code7').first().json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        496,
+        -96
+      ],
+      "id": "40d45ec7-27b3-4793-896a-65be71391255",
+      "name": "Update Headers",
+      "executeOnce": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// This node prepares the exact JSON body for the Google Sheets API call.\n\n\nconst requestBody = {\n  valueInputOption: \"USER_ENTERED\",\n  data: $('Loop Over Items').item.json.headerUpdates\n};\n\n\n\nreturn {json:requestBody}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        -96
+      ],
+      "id": "3bc56780-8c18-4028-902a-4de820b297b0",
+      "name": "Code7"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -400,
+        -96
+      ],
+      "id": "d174fd25-f89f-4c7f-9966-069fdbf4c2ec",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "remove",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Create spreadsheet').item.json.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $('Create spreadsheet').item.json.sheets[0].properties.sheetId }}",
+          "mode": "id"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        -128,
+        -480
+      ],
+      "id": "2dfa98fc-0cbb-4937-8f9f-16361b3201ab",
+      "name": "Delete sheet",
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.spreadsheetId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_DESTINATION_FOLDER_ID",
+          "mode": "id"
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        96,
+        -480
+      ],
+      "id": "61092259-b697-434e-8e15-210e0a3f6d40",
+      "name": "Move file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Drive Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "email@example.com",
+        "subject": "={{ $json.name }} has been generated",
+        "message": "={{ $json.name }} has been generated. Please see the link here: <a href=\"https://docs.google.com/spreadsheets/d/{{ $json.id }}/edit\">Link</a>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        320,
+        -480
+      ],
+      "id": "3149988b-8f17-44ce-96c1-71aabd3ed8e8",
+      "name": "Send a message",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 1. Input\n### **Description:** The workflow's initiation point. This stage is triggered by a user submitting a form, which then fetches the initial raw data required for the process.",
+        "height": 320,
+        "width": 464
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2288,
+        -176
+      ],
+      "id": "4c486099-862c-404e-8c1c-a251d9cbec56",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "formTitle": "DTR Attendance Summary (Staffing)",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Start Date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "End Date",
+              "fieldType": "date",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -2240,
+        0
+      ],
+      "id": "41e31adc-87a2-432f-9d1a-153abf6b420a",
+      "name": "Form Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://api.example-hr-system.com/records",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -2016,
+        0
+      ],
+      "id": "ed2d6ffd-8bb7-4d7e-8499-3cad43d902f4",
+      "name": "Fetch Data"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Data Processing and Staging\n### **Description:** The core data transformation stage of the workflow. It takes the raw input data and performs a series of sequential operations: it calculates and aggregates new values, groups and sorts the results, and structures the output into a final, formatted data set specifically prepared for Google Sheets.",
+        "height": 320,
+        "width": 1136
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1760,
+        -176
+      ],
+      "id": "12539044-0018-442e-84c4-c3b59b062787",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const startDateStr = $('Form Trigger').first().json[\"Start Date\"];\nconst endDateStr = $('Form Trigger').first().json[\"End Date\"];\n\nconst startDate = new Date(startDateStr);\nconst endDate = new Date(endDateStr);\n\n// Get parts for the start date\nconst startDay = startDate.toLocaleDateString('en-US', { day: '2-digit' });\nconst startMonth = startDate.toLocaleDateString('en-US', { month: 'long' });\nconst startYear = startDate.getFullYear();\n\n// Get parts for the end date\nconst endDay = endDate.toLocaleDateString('en-US', { day: '2-digit' });\nconst endMonth = endDate.toLocaleDateString('en-US', { month: 'long' });\n\nlet formattedDate = '';\n\n// Check if the months are the same\nif (startMonth === endMonth) {\n  // Format for same month: July 16 - 31, 2025\n  formattedDate = `${startMonth} ${startDay} - ${endDay}, ${startYear}`;\n} else {\n  // Format for different months: July 16 - August 31, 2025\n  formattedDate = `${startMonth} ${startDay} - ${endMonth} ${endDay}, ${startYear}`;\n}\n\nreturn [{\n  json: { formattedDate }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1232,
+        0
+      ],
+      "id": "816d4b51-1f30-41ab-9f36-96c630ba32a2",
+      "name": "Variable Creation"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Appending Data in Google Sheets via HTTP Request\n### **Description:** The data persistence stage, responsible for writing the processed data to its destination. It uses a controlled loop to programmatically manage the target Google Sheet—duplicating templates, renaming worksheets, and updating headers—before appending the data rows using a direct HTTP request for precise control.",
+        "height": 448,
+        "width": 1424
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        -240
+      ],
+      "id": "99cc75b5-d7bb-4aca-8652-b2326b8793da",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## 4. Sending notification\n### **Description:** The final reporting and cleanup phase. After the data has been successfully added to the sheet, this sequence performs housekeeping tasks like managing old sheets and files. It concludes by sending automated notifications email to alert stakeholders that the process is complete.",
+        "height": 304,
+        "width": 736
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        -640
+      ],
+      "id": "90bf886c-c91e-40ec-9171-3ee778151704",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Business Impact\n\n### Accelerated Speed: Reduces report generation time from an entire overnight process to under one minute.\n\n### Enhanced Accuracy: Delivers correctly calculated and pre-formatted data that aligns with employee records, eliminating errors from the old system.\n\n### Reduced Manual Effort: Automates formatting and complex calculations, shifting human intervention from tedious rework to only minor, final adjustments.",
+        "height": 352,
+        "width": 464
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2288,
+        -560
+      ],
+      "id": "1ab97518-d5e1-413e-89e4-92d48d8b83af",
+      "name": "Sticky Note4"
+    }
+  ],
+  "connections": {
+    "3. Group & Sort Results": {
+      "main": [
+        [
+          {
+            "node": "Variable Creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Calculate & Aggregate Data": {
+      "main": [
+        [
+          {
+            "node": "3. Group & Sort Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Formatter for Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adding Rows": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate Sheet": {
+      "main": [
+        [
+          {
+            "node": "Rename Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rename Sheet": {
+      "main": [
+        [
+          {
+            "node": "Code7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Final Formatter for Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Headers": {
+      "main": [
+        [
+          {
+            "node": "Adding Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code7": {
+      "main": [
+        [
+          {
+            "node": "Update Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Delete sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Duplicate Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete sheet": {
+      "main": [
+        [
+          {
+            "node": "Move file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move file": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Data": {
+      "main": [
+        [
+          {
+            "node": "2. Calculate & Aggregate Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Variable Creation": {
+      "main": [
+        [
+          {
+            "node": "Create spreadsheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

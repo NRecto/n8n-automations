@@ -1,0 +1,582 @@
+{
+  "name": "n8n_CICD_Environment_Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "YOUR_DATA_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Workflows"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "DevWorkflowId",
+              "keyValue": "={{ $('Get a workflow details').item.json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ProdWorkflowId": "={{ $('Get a workflow details1').item.json.id }}"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        256
+      ],
+      "id": "fc08a87d-7741-45f1-bb6f-9d5289ac255e",
+      "name": "Update Data Table"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "YOUR_DATA_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Workflows"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DevName": "={{ $('Get a workflow details').item.json.name }}",
+            "DevWorkflowId": "={{ $('Get a workflow details').item.json.id }}",
+            "TestWorkflowId": "={{ $('Copy Workflow').item.json.id }}"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2736,
+        400
+      ],
+      "id": "5ca87736-8368-443f-ab90-f5d159248dab",
+      "name": "Insert New Record"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "988b13c8-069c-4ab7-906d-2723498628b5",
+              "name": "name",
+              "value": "={{ $json.name.replaceAll('Dev',$('Iterate Workflow IDs').item.json.envValue) }}",
+              "type": "string"
+            },
+            {
+              "id": "d4954bd1-c0bb-427a-8509-b90f87149ec7",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1168,
+        288
+      ],
+      "id": "cda95ce2-4e9e-4e18-8d17-589c10087239",
+      "name": "Rename for Target Env"
+    },
+    {
+      "parameters": {
+        "filters": {
+          "tags": "={{ $('Iterate Workflow IDs').item.json.env }}",
+          "name": "={{ $json.name }}"
+        },
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        1392,
+        288
+      ],
+      "id": "0a113b19-ba95-42f4-8c48-8a80169b5e8a",
+      "name": "Check Target Workflow",
+      "alwaysOutputData": true,
+      "credentials": {
+        "n8nApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "n8n API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.workflowId }}",
+          "mode": "id"
+        },
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        944,
+        288
+      ],
+      "id": "88d5f7a1-fffa-45bf-8c11-c6381d78c846",
+      "name": "Get Source Workflow",
+      "credentials": {
+        "n8nApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "n8n API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# How to use this workflow \n1. Run the  first workflow (deactivated) to create a record in the data table. This will be use to make sure that we can update the right workflow. Take note, you need to add the Workflow ids from Dev ENv on the Iterate Workflow IDs node.\n2. Run the 2nd workflow. make sure to change the env. As long there is a record in the data table of your workflow it will update the workflow from the dev.\n",
+        "height": 416,
+        "width": 512
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1056,
+        400
+      ],
+      "id": "a6656eff-ae1d-4d5c-b858-1d18329d2689",
+      "name": "Documentation",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Define Workflows to Sync\nconst workflowIds = [\n  \"WORKFLOW_ID_1\",\n  \"WORKFLOW_ID_2\"\n]\n\nconst allItems = $('Set ENV Here1').all();\nlet env = allItems.map(item => item.json.ENV)[0]\n\nlet envValue = ''\nswitch (env) {\n      case 'test':\n        envValue = \"Test\"\n        break;\n        case 'uat':\n        envValue = \"UAT\"\n        break;\n        case 'production':\n        envValue = \"Prod\"\n        break;\n      default:\n        envValue = \"Test\"\n        break;\n    }\n\n// Folder IDs for destinations\nconst tags = {\n  test: 'TAG_ID_TEST',\n  uat: 'TAG_ID_UAT',\n  production: 'TAG_ID_PROD'\n}[env]\nconst folderId = {\n  test: 'FOLDER_ID_TEST',\n  uat: 'FOLDER_ID_UAT',\n  production: 'FOLDER_ID_PROD'\n}[env]\nreturn workflowIds.map(id => ({\n  json: { workflowId: id,tags  ,folderId,envValue,env}\n}));"
+      },
+      "id": "e7a963f6-3535-44db-aea0-65c28dc141f8",
+      "name": "Iterate Workflow IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 1. Configuration: Set your target environment here (test, uat, or prod)\nconst allItems = $('Set ENV Here1').all();\nconst targetEnv = allItems.map(item => item.json.ENV)[0];\n// 2. Get input data\nconst sourceWf = $(\"Get a workflow details\").item.json; \nconst targetWf = $(\"Get Env workflow details\").item.json; \nconst folder2List = $('Code in JavaScript2').first().json.Worlfows;\n\nconst folder2Map = {};\nfolder2List.forEach(wf => {\n  folder2Map[wf.name] = wf.id;\n});\n\n// 3. Transform Nodes\nconst updatedNodes = JSON.parse(JSON.stringify(sourceWf.nodes)).map(node => {\n  \n  // Rule 1: Keep original Webhook node from Target Workflow\n  if (node.type === 'n8n-nodes-base.webhook') {\n    const originalWebhook = targetWf.nodes.find(n => n.type === 'n8n-nodes-base.webhook');\n    return originalWebhook || node;\n  }\n\n  // Rule 2: Handle HTTP Request URL Environment switching\n  if (node.type === 'n8n-nodes-base.httpRequest' && node.parameters.url) {\n    const domain = \"api.example-client.com\";\n    if (node.parameters.url.includes(domain)) {\n      const prefix = (targetEnv === \"prod\") ? \"\" : `${targetEnv}.`;\n      // Regex replaces any existing subdomain prefix\n      node.parameters.url = node.parameters.url.replace(\n        /(https?:\\/\\/)(?:.*?\\.)?(api\\.example-client\\.com)/g, \n        `$1${prefix}$2`\n      );\n    }\n  }\n\n  // Rule 3: Handle Workflow ID Mapping (Resource Locator format)\n  if (node.parameters?.workflowId && typeof node.parameters.workflowId === 'object') {\n    const currentName = node.parameters.workflowId.cachedResultName || \"\";\n    let replacedPrefix =''\n    switch (targetEnv) {\n      case 'test':\n        replacedPrefix = \"Test\"\n        break;\n        case 'uat':\n        replacedPrefix = \"UAT\"\n        break;\n        case 'prod':\n        replacedPrefix = \"Prod\"\n        break;\n      default:\n        replacedPrefix = \"Test\"\n        break;\n    }\n    if (currentName.includes(\"Dev\")) {\n      const targetName = currentName.replace(\"Non-Production — Dev\", replacedPrefix);\n      const matchKey = Object.keys(folder2Map).find(name => targetName.includes(name));\n      const newId = matchKey ? folder2Map[matchKey] : null;\n\n      if (newId) {\n        node.parameters.workflowId.value = newId;\n        node.parameters.workflowId.cachedResultName = targetName;\n        node.parameters.workflowId.cachedResultUrl = `/workflow/${newId}`;\n      }\n    }\n  }\n  \n  return node;\n});\n\n// 4. Final Output\nreturn {\n  id: targetWf.id,\n  name: targetWf.name,\n  nodes: updatedNodes,\n  connections: sourceWf.connections,\n  settings: sourceWf.settings\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1616,
+        768
+      ],
+      "id": "43c849ae-f8c5-4c41-b77d-2bab485f3648",
+      "name": "Code Transformation (Existing)"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "workflowObject": "={{ JSON.stringify({ name: $json.name, nodes: $json.nodes, connections: $json.connections, settings: $json.settings }) }}",
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        1824,
+        768
+      ],
+      "id": "313f01e3-7ba7-4996-82f8-1b65b60aaec7",
+      "name": "Update Existing Workflow",
+      "credentials": {
+        "n8nApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "n8n API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c4885513-2f85-42fe-9c94-453ca09ad0e0",
+              "name": "ENV",
+              "value": "production",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -176,
+        240
+      ],
+      "id": "5f0d8d8c-85a1-401d-a350-20a173d3b098",
+      "name": "Set ENV Here"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://YOUR_N8N_INSTANCE_URL/api/v1/workflows/{{ $('Copy Workflow').item.json.id }}/tags",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-API-KEY",
+              "value": "YOUR_API_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n[\n  { \"id\": $('Iterate Workflow IDs').item.json.tags}\n]\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2528,
+        400
+      ],
+      "id": "aaa05b87-6abc-44ea-9782-cbadec5a1f3f",
+      "name": "Add Environment Tags"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://YOUR_N8N_INSTANCE_URL/api/v1/workflows/{{ $json.id }}/transfer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-API-KEY",
+              "value": "YOUR_API_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "destinationProjectId",
+              "value": "YOUR_PROJECT_ID"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2304,
+        400
+      ],
+      "id": "7acfb63c-96df-47d1-a43f-2b1e7eada57f",
+      "name": "Move to Project Folder"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "workflowObject": "={{ JSON.stringify({\nname: $('Rename for Target Env').item.json.name,\nnodes: $json.nodes,\nconnections: $json.connections,\nsettings: $json.settings,\ntags: $('Iterate Workflow IDs').item.json.tags,\nfolderId: $('Iterate Workflow IDs').item.json.folderId,\n}) }}",
+        "requestOptions": {}
+      },
+      "id": "aec34eb3-341e-4b59-a4ba-aa904125a75d",
+      "name": "Copy Workflow",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        400
+      ],
+      "credentials": {
+        "n8nApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "n8n API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "value": "YOUR_DATA_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Workflows"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "DevWorkflowId",
+              "keyValue": "={{ $('Get a workflow details').item.json.id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        400
+      ],
+      "id": "c0d64225-16a6-4866-8f67-994b85199f86",
+      "name": "Check DB (New)"
+    },
+    {
+      "parameters": {
+        "operation": "rowExists",
+        "dataTableId": {
+          "__rl": true,
+          "value": "YOUR_DATA_TABLE_ID",
+          "mode": "list",
+          "cachedResultName": "Workflows"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "DevWorkflowId",
+              "keyValue": "={{ $('Get a workflow details').item.json.id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        256
+      ],
+      "id": "c58f0010-f12f-4bbe-b8dc-2bb27a907997",
+      "name": "Check DB (Existing)"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        720,
+        288
+      ],
+      "id": "02667744-d7e2-4219-9619-e25a512f31a1",
+      "name": "Loop Over Workflows"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3056,
+        400
+      ],
+      "id": "958f87b1-7689-4889-be8c-e2059ec4d662",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// 1. Configuration: Set your target environment here (test, uat, or prod)\n\nconst allItems = $('Set ENV Here1').all();\nconst targetEnv = allItems.map(item => item.json.ENV)[0];\n// 2. Get input data\n\nconst sourceWf = $(\"Get a workflow details\").item.json; \n\n\nconst folder2List = $('Code in JavaScript3').first().json.Worlfows;\n\n\nconst folder2Map = {};\nfolder2List.forEach(wf => {\n  folder2Map[wf.name] = wf.id;\n});\n\n// 3. Transform Nodes\nconst updatedNodes = JSON.parse(JSON.stringify(sourceWf.nodes)).map(node => {\n  \n  \n\n  // Rule 3: Handle Workflow ID Mapping (Resource Locator format)\n  if (node.parameters?.workflowId && typeof node.parameters.workflowId === 'object') {\n    const currentName = node.parameters.workflowId.cachedResultName || \"\";\n    let replacedPrefix =''\n    switch (targetEnv) {\n      case 'test':\n        replacedPrefix = \"Test\"\n        break;\n        case 'uat':\n        replacedPrefix = \"UAT\"\n        break;\n        case 'prod':\n        replacedPrefix = \"Prod\"\n        break;\n      default:\n        replacedPrefix = \"Test\"\n        break;\n    }\n    if (currentName.includes(\"Dev\")) {\n      const targetName = currentName.replace(\"Non-Production — Dev\", replacedPrefix);\n      const matchKey = Object.keys(folder2Map).find(name => targetName.includes(name));\n      const newId = matchKey ? folder2Map[matchKey] : null;\n\n      if (newId) {\n        node.parameters.workflowId.value = newId;\n        node.parameters.workflowId.cachedResultName = targetName;\n        node.parameters.workflowId.cachedResultUrl = `/workflow/${newId}`;\n      }\n    }\n  }\n  \n  return node;\n});\n\n// 4. Final Output\nreturn {\n  name: $('Rename for Target Env').item.json.name,\n  nodes: updatedNodes,\n  connections: sourceWf.connections,\n  settings: sourceWf.settings\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        400
+      ],
+      "id": "0ab6139f-5fd6-4126-af86-b8d349055f49",
+      "name": "Code Transformation (New)"
+    }
+  ],
+  "connections": {
+    "Update Data Table": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert New Record": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Rename for Target Env": {
+      "main": [
+        [
+          {
+            "node": "Check Target Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Target Workflow": {
+      "main": [
+        [
+          {
+            "node": "Check DB (Existing)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check DB (New)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Source Workflow": {
+      "main": [
+        [
+          {
+            "node": "Rename for Target Env",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iterate Workflow IDs": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Environment Tags": {
+      "main": [
+        [
+          {
+            "node": "Insert New Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move to Project Folder": {
+      "main": [
+        [
+          {
+            "node": "Add Environment Tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy Workflow": {
+      "main": [
+        [
+          {
+            "node": "Move to Project Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set ENV Here": {
+      "main": [
+        [
+          {
+            "node": "Iterate Workflow IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check DB (New)": {
+      "main": [
+        [
+          {
+            "node": "Code Transformation (New)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check DB (Existing)": {
+      "main": [
+        [
+          {
+            "node": "Update Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Workflows": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Get Source Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Transformation (New)": {
+      "main": [
+        [
+          {
+            "node": "Copy Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

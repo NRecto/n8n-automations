@@ -1,0 +1,699 @@
+{
+  "name": "Master_Orchestrator_AI_Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook_endpoint",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -448,
+        1904
+      ],
+      "id": "b6ffc2a2-9378-4ca9-a04e-a3d852f9f979",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "description": "Use this tool *only* for specific questions about investments, wealth management, stock market analysis, or financial planning.",
+        "workflowId": {
+          "__rl": true,
+          "value": "paul_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Paul (Wealth)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        2080
+      ],
+      "id": "d6ca2ce8-6da1-4e48-9eb8-276cad9bd3a7",
+      "name": "call_paul"
+    },
+    {
+      "parameters": {
+        "description": "Use this tool *only* for specific questions about property valuation, real estate assessment, or asset values.",
+        "workflowId": {
+          "__rl": true,
+          "value": "valerie_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Valerie (Valuation)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        688,
+        2080
+      ],
+      "id": "0cbc7fdb-4c74-4d52-a0ce-f734b1942186",
+      "name": "call_valerie"
+    },
+    {
+      "parameters": {
+        "description": "Use this in *only* for specific questions about legal terms, regulatory compliance, or terms and conditions.",
+        "workflowId": {
+          "__rl": true,
+          "value": "liam_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Liam (Legal)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        816,
+        2080
+      ],
+      "id": "cd39608d-3ea9-44c3-b304-69146a2c695f",
+      "name": "call_liam"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.sessionId }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryRedisChat",
+      "typeVersion": 1.5,
+      "position": [
+        368,
+        1984
+      ],
+      "id": "a311ec1e-8f4d-4e5f-a155-7997fbaf3487",
+      "name": "Redis Chat Memory",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_REDIS_CREDENTIALS",
+          "name": "Redis Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=**User Query:**\n{{ $json.Output || \"Hello\" }}\nsessionId:\n{{ $('Webhook').item.json.body.sessionId }}\ndealId: {{ $('Webhook').item.json.body.DealId }}\ntoken: {{ $('Webhook').item.json.body.token }}\nfiles: {{ JSON.stringify($('Webhook').item.json.body.files) }}",
+        "options": {
+          "systemMessage": "={{ $('Get Woven Prompts').item.json['agents-main-orchestration'] }}",
+          "returnIntermediateSteps": false,
+          "enableStreaming": false
+        }
+      },
+      "id": "20d623f5-d58b-40e5-812c-0c7c8fc9cc90",
+      "name": "Master orchestrator",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        880,
+        1760
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.output }}",
+        "options": {}
+      },
+      "id": "5fba905c-f2c5-4acd-b879-5e1dcd5d3002",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1360,
+        1760
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5.1-codex-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5.1-codex-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "839105c6-da5e-4ad1-a0ab-ef73a2d33458",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        176,
+        1984
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIALS",
+          "name": "OpenAi Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "woven_prompts_id",
+          "mode": "list",
+          "cachedResultName": "Util - Get Woven Prompts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflowId": "={{ $workflow.id }}"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -176,
+        1760
+      ],
+      "id": "30013071-f294-43c9-b879-d36f4d080e16",
+      "name": "Get Woven Prompts"
+    },
+    {
+      "parameters": {
+        "description": "Use this tool for ALL general conversation, including greetings ('hi', 'hello'), small talk ('how are you'), farewells, thanks, and any complex or ambiguous queries. This is the default agent.",
+        "workflowId": {
+          "__rl": true,
+          "value": "richard_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Richard (General)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "dealId": "={{ $('Webhook').item.json.body.DealId }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        2080
+      ],
+      "id": "5087687f-dfd3-4435-afc5-d919fe1f81ef",
+      "name": "call_richard"
+    },
+    {
+      "parameters": {
+        "description": "Use this tool *only* for specific questions about credit analysis, loan applications, financial health, or business finance.",
+        "workflowId": {
+          "__rl": true,
+          "value": "claire_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Claire (Credit)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1088,
+        2080
+      ],
+      "id": "fe9834fa-0687-483e-875f-ad76a0b41c11",
+      "name": "call_claire"
+    },
+    {
+      "parameters": {
+        "description": "Use this tool for questions about risk, underwriting, or LTV. **IMPORTANT:** Do NOT use this tool if the user mentions \"@Richard\", \"@Claire\", or another agent by name.",
+        "workflowId": {
+          "__rl": true,
+          "value": "uma_agent_id",
+          "mode": "list",
+          "cachedResultName": "Specialist - Uma (Risk)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "sessionId": "={{ $('Webhook').item.json.body.sessionId }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1216,
+        2080
+      ],
+      "id": "18b3b8cd-a2ec-471e-9914-ef9a30ff2ea1",
+      "name": "call_uma"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "guardrail_id",
+          "mode": "list",
+          "cachedResultName": "Util - Get Guardrail"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Webhook').item.json.body.token }}",
+            "userMessage": "={{ $('Webhook').item.json.body.Message }}",
+            "slug": "master-agent-guard-rail"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        80,
+        1760
+      ],
+      "id": "ce8726fd-3408-4e7c-8781-39e8a410e969",
+      "name": "Call 'Dev - Get Guardrail'"
+    },
+    {
+      "parameters": {
+        "description": "MANDATORY FIRST STEP. If a Deal ID is present, you MUST run this tool before doing anything else.\nSchema:\n{\n  \"type\": \"object\",\n  \"properties\": {\n    \"dealId\": {\n      \"type\": \"string\",\n      \"description\": \"The Deal ID provided in the incoming variables.\"\n    },\n    \"token\": {\n      \"type\": \"string\",\n      \"description\": \"The Auth Token provided in the incoming variables.\"\n    }\n  },\n  \"required\": [\n    \"dealId\",\n    \"token\"\n  ]\n}",
+        "workflowId": {
+          "__rl": true,
+          "value": "get_deal_details_id",
+          "mode": "list",
+          "cachedResultName": "Util - Get Deal Details"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "dealId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('dealId', ``, 'string') }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2288,
+        2272
+      ],
+      "id": "65a6a5ac-5098-442b-af0a-39f51b833c3b",
+      "name": "Call 'Dev - Get Deal Details'"
+    },
+    {
+      "parameters": {
+        "description": "ACTION ONLY. Use this tool ONLY if the user explicitly commands to \"Generate\", \"Create\", \"Draft\", or \"Make\" the PDF document.\n\nDATA HANDLING RULES:\n\nDo NOT guess the Deal ID or Token. If the user did not explicitly type a Deal ID (e.g., \"Deal 123\") in their message, you MUST leave the dealId and token fields EMPTY.\n\nCRITICAL: NEVER use the sessionId as the dealId. They are different. If you don't see a Deal ID, send an empty string.\n\nContext: The sub-agent will handle finding the deal details if you pass the full prompt.",
+        "workflowId": {
+          "__rl": true,
+          "value": "generate_content_id",
+          "mode": "list",
+          "cachedResultName": "Action - Generate Content"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('sessionId', ``, 'string') }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "Type": "ITS",
+            "DealId": "={{ $('Webhook').item.json.body.DealId }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        2192
+      ],
+      "id": "7323363c-7ccb-4b45-bfd2-49f7e0996fb9",
+      "name": "generate_indicative_term_sheet"
+    },
+    {
+      "parameters": {
+        "description": "Call this tool when the user asks to generate, draft, or create a \"Deal Summary\", \"Deal Table\", \"Summary of the deal\", or \"One-pager\" for the committee. This tool launches a specialist agent that compiles Introducer, Borrower, and Relationship details into a structured PDF summary.",
+        "workflowId": {
+          "__rl": true,
+          "value": "generate_content_id",
+          "mode": "list",
+          "cachedResultName": "Action - Generate Content"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('sessionId', ``, 'string') }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "Type": "DS",
+            "DealId": "={{ $('Webhook').item.json.body.DealId }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1856,
+        2192
+      ],
+      "id": "5c21c2c8-79dd-4839-a8bc-8398670276e3",
+      "name": "generate_deal_summary"
+    },
+    {
+      "parameters": {
+        "description": "ACTION ONLY. Use this tool ONLY if the user explicitly commands to \"Generate\", \"Create\", or \"Draft\" a Sightings Paper or Credit Paper.\n\nDATA RULES:\n\nDo NOT guess the Deal ID or Token. If not provided in the prompt, send empty strings.\n\nContext: This generates the INTERNAL Credit Committee document.",
+        "workflowId": {
+          "__rl": true,
+          "value": "generate_content_id",
+          "mode": "list",
+          "cachedResultName": "Action - Generate Content"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('sessionId', ``, 'string') }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "Type": "SP",
+            "DealId": "={{ $('Webhook').item.json.body.DealId }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1488,
+        2192
+      ],
+      "id": "5da417e7-caf8-4086-902b-e7f859c168ff",
+      "name": "generate_sightings_paper"
+    },
+    {
+      "parameters": {
+        "description": "ACTION ONLY. Use this tool if the user explicitly asks to generate, create, or draft the EFM, Financial Model, or Cashflow. Do not use for general financial questions.",
+        "workflowId": {
+          "__rl": true,
+          "value": "generate_content_id",
+          "mode": "list",
+          "cachedResultName": "Action - Generate Content"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sessionId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('sessionId', ``, 'string') }}",
+            "prompt": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('prompt', ``, 'string') }}",
+            "DealId": "={{ $('Webhook').item.json.body.DealId }}",
+            "Type": "EFM"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2032,
+        2192
+      ],
+      "id": "4f94e6f8-25f5-4f59-94df-2f9258bb3241",
+      "name": "generate_efm"
+    },
+    {
+      "parameters": {
+        "content": "\n\n\n\n\n\n\n\n\n\n\n\n## Specialized Agents Routing \n- These blocks represent calls to **specialized AI agents** based on the user's intent.\n- The **Master Orchestrator** decides which agent is best equipped to handle the current query.\n- **Purpose:** Decouple complex logic and allow for scalable, specialized responses.",
+        "height": 288,
+        "width": 848,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        512,
+        2032
+      ],
+      "id": "1bfa8047-a402-4f97-8119-c7816b63cbef",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n## Document Generation \n- These tools are responsible for **generating specific content** or **processing data** to format the final output.",
+        "height": 272,
+        "width": 768
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1408,
+        2144
+      ],
+      "id": "ccca725a-592f-4029-b4a8-5cf07a8308a0",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n## Data Retrieval \n- **Get Deal Details:** Supports fetching all necessary data from a specific deal in Monday.com",
+        "height": 320,
+        "width": 320,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2208,
+        2224
+      ],
+      "id": "f2657db8-56a9-46ab-80d0-0acc0622220c",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## System Initialization: Prompt & Configuration Retrieval \n- **Purpose:** Ensures the workflow begins with the latest configuration, prompts, and safety settings from external, centralized source (**Polymer**).\n- **Get Woven Prompts:** Calls Polymer to retrieve all up-to-date prompt data for this specific workflow.\n- **Call 'Dev - Get Guardrail':** Calls Polymer to retrieve the global safety and moderation rules (Guardrails) for this specific workflow.",
+        "height": 400,
+        "width": 480,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        1520
+      ],
+      "id": "0e3f5a12-4238-4116-a665-c72b47f96fdd",
+      "name": "Sticky Note3"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Woven Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_paul": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_valerie": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_liam": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Master orchestrator": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Woven Prompts": {
+      "main": [
+        [
+          {
+            "node": "Call 'Dev - Get Guardrail'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_richard": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_claire": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call_uma": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Dev - Get Guardrail'": {
+      "main": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Dev - Get Deal Details'": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_indicative_term_sheet": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_deal_summary": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_sightings_paper": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "generate_efm": {
+      "ai_tool": [
+        [
+          {
+            "node": "Master orchestrator",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
